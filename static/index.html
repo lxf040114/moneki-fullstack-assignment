@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>门店销售数据看板</title>
+<script src="chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --primary: #2563eb;
+    --primary-soft: #dbeafe;
+    --amber: #f59e0b;
+    --green: #10b981;
+    --shadow: 0 1px 3px rgba(16,24,40,.06), 0 1px 2px rgba(16,24,40,.04);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; }
+  header.top { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+  header.top h1 { font-size: 22px; margin: 0; letter-spacing: .5px; }
+  header.top .sub { color: var(--muted); font-size: 13px; }
+  .controls {
+    display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 20px;
+  }
+  .controls label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .controls input[type=date] {
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px;
+    color: var(--ink); background: #fff;
+  }
+  .chips { display: flex; gap: 8px; }
+  .chip {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    padding: 8px 12px; border-radius: 8px; font-size: 13px; cursor: pointer; transition: .15s;
+  }
+  .chip:hover { border-color: var(--primary); color: var(--primary); }
+  .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn {
+    margin-left: auto; background: var(--primary); color: #fff; border: 0; border-radius: 8px;
+    padding: 9px 18px; font-size: 14px; cursor: pointer;
+  }
+  .btn:hover { background: #1d4ed8; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
+  .kpi {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px; box-shadow: var(--shadow);
+  }
+  .kpi .label { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .kpi .value { font-size: 26px; font-weight: 650; letter-spacing: .5px; }
+  .kpi .value small { font-size: 14px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; }
+  .panel {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 16px;
+  }
+  .panel h2 { font-size: 15px; margin: 0 0 14px; }
+  .panel h2 .hint { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: 0; }
+  .rank { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center;
+    border-radius: 6px; background: var(--primary-soft); color: var(--primary); font-weight: 600; font-size: 12px; }
+  .rank.top { background: var(--amber); color: #fff; }
+  .bar { height: 6px; border-radius: 4px; background: var(--primary-soft); overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--primary); }
+  .store-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; font-size: 13.5px; }
+  .store-row .nm { color: var(--ink); }
+  .store-row .vl { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pay-list { display: flex; flex-direction: column; gap: 8px; }
+  .pay { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+  .pay .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .pay .nm { width: 76px; color: var(--ink); }
+  .pay .track { flex: 1; height: 8px; background: var(--line); border-radius: 5px; overflow: hidden; }
+  .pay .track > i { display: block; height: 100%; }
+  .pay .vl { width: 88px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  details.dq { margin-top: 4px; }
+  details.dq summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+  details.dq table { margin-top: 10px; }
+  .badge { display: inline-block; background: #ecfdf5; color: #047857; font-size: 12px;
+    padding: 2px 8px; border-radius: 6px; margin-left: 6px; }
+  .err { color: #dc2626; font-size: 13px; padding: 10px; }
+  @media (max-width: 860px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .grid2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>门店销售数据看板 <span class="badge">5 门店 · 连锁餐饮</span></h1>
+    <div class="sub" id="rangeSub">数据区间加载中…</div>
+  </header>
+
+  <div class="controls">
+    <div>
+      <label>开始日期</label>
+      <input type="date" id="start">
+    </div>
+    <div>
+      <label>结束日期</label>
+      <input type="date" id="end">
+    </div>
+    <div class="chips" id="chips">
+      <span class="chip" data-range="all">全部</span>
+      <span class="chip" data-range="30">近 30 天</span>
+      <span class="chip" data-range="month">本月</span>
+    </div>
+    <button class="btn" id="refresh">应用筛选</button>
+  </div>
+
+  <div class="kpis" id="kpis">
+    <div class="kpi"><div class="label">总营业额</div><div class="value" id="kpiRev">—</div></div>
+    <div class="kpi"><div class="label">总订单数</div><div class="value" id="kpiOrders">—</div></div>
+    <div class="kpi"><div class="label">客单价</div><div class="value" id="kpiAov">—</div></div>
+    <div class="kpi"><div class="label">日均营业额</div><div class="value" id="kpiDayAvg">—</div></div>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <div class="panel">
+        <h2>营业额趋势 <span class="hint">折线=每日营业额 · 柱=订单数</span></h2>
+        <canvas id="trend" height="150"></canvas>
+      </div>
+      <div class="panel">
+        <h2>Top 10 商品 <span class="hint">按营业额排序</span></h2>
+        <table id="topTable">
+          <thead><tr>
+            <th style="width:34px"></th><th>商品</th><th>品类</th>
+            <th class="num">营业额</th><th class="num">销量</th><th class="num">订单数</th>
+          </tr></thead>
+          <tbody><tr><td colspan="6" class="err">加载中…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div>
+      <div class="panel">
+        <h2>各门店营业额</h2>
+        <div id="storeList"></div>
+      </div>
+      <div class="panel">
+        <h2>支付方式占比</h2>
+        <div class="pay-list" id="payList"></div>
+      </div>
+      <div class="panel">
+        <details class="dq">
+          <summary>数据质量报告（点击展开）</summary>
+          <div id="dqBody"></div>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const fmt = n => '¥' + (n == null ? 0 : n).toLocaleString('zh-CN', {minimumFractionDigits: 0, maximumFractionDigits: 0});
+const fmt2 = n => '¥' + (n == null ? 0 : n).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+let HEALTH = null;
+let chart = null;
+
+function api(url) {
+  return fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+}
+
+function setDates(start, end) {
+  document.getElementById('start').value = start;
+  document.getElementById('end').value = end;
+}
+
+async function init() {
+  HEALTH = await api('/api/health');
+  const {min, max} = HEALTH.date_range;
+  setDates(min, max);
+  document.getElementById('rangeSub').textContent = `数据区间 ${min} ~ ${max} · 共 ${HEALTH.total_rows.toLocaleString()} 条有效流水`;
+  renderDQ();
+  await loadAll();
+}
+
+function activeParams() {
+  const s = document.getElementById('start').value;
+  const e = document.getElementById('end').value;
+  const p = [];
+  if (s) p.push('start=' + s);
+  if (e) p.push('end=' + e);
+  return p.length ? ('?' + p.join('&')) : '';
+}
+
+async function loadAll() {
+  const q = activeParams();
+  try {
+    const [summary, top, overview] = await Promise.all([
+      api('/api/summary' + q),
+      api('/api/top-products' + q + (q ? '&' : '?') + 'limit=10'),
+      api('/api/overview' + q),
+    ]);
+    renderKPIs(summary.totals, summary.days.length);
+    renderTrend(summary.days);
+    renderTop(top.products);
+    renderStores(overview.stores);
+    renderPay(overview.payments);
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function renderKPIs(t, dayCount) {
+  document.getElementById('kpiRev').textContent = fmt(t.revenue);
+  document.getElementById('kpiOrders').textContent = t.orders.toLocaleString();
+  document.getElementById('kpiAov').textContent = fmt2(t.aov);
+  document.getElementById('kpiDayAvg').textContent = fmt(dayCount ? t.revenue / dayCount : 0);
+}
+
+function renderTrend(days) {
+  const labels = days.map(d => d.date.slice(5));
+  const rev = days.map(d => d.revenue);
+  const ord = days.map(d => d.orders);
+  const ctx = document.getElementById('trend');
+  if (chart) chart.destroy();
+  chart = new Chart(ctx, {
+    data: {
+      labels,
+      datasets: [
+        { type: 'line', label: '营业额', data: rev, yAxisID: 'y',
+          borderColor: '#2563eb', backgroundColor: 'rgba(37,99,235,.12)',
+          fill: true, tension: .3, pointRadius: 0, borderWidth: 2 },
+        { type: 'bar', label: '订单数', data: ord, yAxisID: 'y1',
+          backgroundColor: 'rgba(245,158,11,.35)', borderWidth: 0, barThickness: 6 },
+      ]
+    },
+    options: {
+      responsive: true, interaction: {mode: 'index', intersect: false},
+      plugins: { legend: { labels: { boxWidth: 12, font: {size: 12} } } },
+      scales: {
+        y: { position: 'left', ticks: { callback: v => '¥' + (v/1000).toFixed(0) + 'k' }, grid: {color: '#eef1f6'} },
+        y1: { position: 'right', grid: {drawOnChartArea: false}, ticks: {font: {size: 10}} },
+        x: { ticks: { maxTicksLimit: 12, font: {size: 10}, color: '#9ca3af' }, grid: {display: false} }
+      }
+    }
+  });
+}
+
+function renderTop(products) {
+  const max = products.length ? products[0].revenue : 1;
+  const tb = document.querySelector('#topTable tbody');
+  tb.innerHTML = products.map((p, i) => `
+    <tr>
+      <td><span class="rank ${i < 3 ? 'top' : ''}">${i + 1}</span></td>
+      <td>${p.product_name}</td>
+      <td style="color:var(--muted)">${p.product_category}</td>
+      <td class="num">${fmt2(p.revenue)}</td>
+      <td class="num">${Math.round(p.qty).toLocaleString()}</td>
+      <td class="num">${p.orders.toLocaleString()}</td>
+    </tr>`).join('');
+}
+
+function renderStores(stores) {
+  const max = stores.length ? stores[0].revenue : 1;
+  document.getElementById('storeList').innerHTML = stores.map(s => {
+    const pct = (s.revenue / max * 100).toFixed(0);
+    return `<div class="store-row"><span class="nm">${s.store_name}</span>
+      <span class="vl">${fmt(s.revenue)} · ${s.orders.toLocaleString()}单</span></div>
+      <div class="bar"><i style="width:${pct}%"></i></div>`;
+  }).join('');
+}
+
+const PAY_COLORS = {'支付宝':'#2563eb','微信':'#10b981','银行卡':'#f59e0b','现金':'#6b7280','会员储值':'#8b5cf6'};
+function renderPay(pays) {
+  const total = pays.reduce((a, p) => a + p.revenue, 0) || 1;
+  document.getElementById('payList').innerHTML = pays.map(p => {
+    const c = PAY_COLORS[p.payment] || '#94a3b8';
+    const pct = (p.revenue / total * 100).toFixed(1);
+    return `<div class="pay"><span class="dot" style="background:${c}"></span>
+      <span class="nm">${p.payment}</span>
+      <span class="track"><i style="width:${pct}%;background:${c}"></i></span>
+      <span class="vl">${pct}%</span></div>`;
+  }).join('');
+}
+
+function renderDQ() {
+  const dq = HEALTH.data_quality || {};
+  const rows = [
+    ['原始流水行数', dq.raw_rows],
+    ['清洗后有效行', dq.clean_rows],
+    ['· 日期无法解析丢弃', dq.drop_bad_date],
+    ['· 数量缺失/非法丢弃', dq.drop_bad_qty],
+    ['· 金额缺失且无法回填', dq.drop_unrecoverable_amount],
+    ['· 金额非法丢弃', dq.drop_bad_amount],
+    ['· 脏门店外键(S99)丢弃', dq.drop_bad_store],
+    ['· 脏商品外键(P99)丢弃', dq.drop_bad_product],
+    ['· 整行完全重复删除', dq.drop_exact_duplicate],
+    ['· 金额缺失已回填(目录价)', dq.amount_recomputed],
+  ];
+  const dropped = dq.raw_rows - dq.clean_rows;
+  document.getElementById('dqBody').innerHTML =
+    `<p style="font-size:12.5px;color:var(--muted);margin:8px 0">共丢弃 ${dropped} 行（${((dropped/dq.raw_rows)*100).toFixed(1)}%）。
+     大小写/空格脏门店外键(s01/S01 )已归一化救回，不计入丢弃。</p>
+    <table><tbody>` +
+    rows.map(([k, v]) => `<tr><td>${k}</td><td class="num">${v ?? 0}</td></tr>`).join('') +
+    `</tbody></table>`;
+}
+
+document.getElementById('refresh').addEventListener('click', loadAll);
+document.querySelectorAll('#chips .chip').forEach(c => {
+  c.addEventListener('click', () => {
+    document.querySelectorAll('#chips .chip').forEach(x => x.classList.remove('active'));
+    c.classList.add('active');
+    const r = c.dataset.range;
+    const {min, max} = HEALTH.date_range;
+    if (r === 'all') setDates(min, max);
+    else if (r === '30') {
+      const e = new Date(max); const s = new Date(e); s.setDate(e.getDate() - 29);
+      setDates(s.toISOString().slice(0, 10), max);
+    } else if (r === 'month') {
+      setDates(max.slice(0, 7) + '-01', max);
+    }
+    loadAll();
+  });
+});
+
+init().catch(e => {
+  document.querySelector('#topTable tbody').innerHTML = '<tr><td colspan="6" class="err">后端未启动或接口异常：' + e.message + '</td></tr>';
+});
+</script>
+</body>
+</html>
