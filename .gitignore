@@ -1,0 +1,17 @@
+# 生成的数据库（由 build_db.py 从 CSV 重建）
+app.db
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+
+# 编辑器/系统
+.DS_Store
+.idea/
+.vscode/
+
+# 本工具链元数据
+.workbuddy/
