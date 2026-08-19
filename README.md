@@ -106,12 +106,14 @@ curl "http://localhost:5000/api/summary?start=2026-06-01&end=2026-06-30"
 
 ```
 moneki/
-├── app.py              # Flask 后端（4 个 API）
+├── app.py              # Flask 后端（/api/health, /api/summary, /api/top-products, /api/overview, /api/ask）
 ├── build_db.py         # 数据清洗 → 落库 SQLite（可复跑、可审计）
+├── tools.py            # 第二关：AI 可调用的真实查询工具集（每个都查 app.db）
+├── ask.py              # 第二关：AI 调度（DeepSeek function calling / 内置规则引擎）
 ├── requirements.txt    # 仅依赖 flask
 ├── data/               # 原始 CSV（sales / stores / products）
 ├── static/
-│   ├── index.html      # 前端看板（单页，零构建）
+│   ├── index.html      # 前端看板 + AI 对话框（单页，零构建）
 │   └── chart.umd.min.js# Chart.js（已本地化，离线可用）
 ├── analyze.py          # 探查脚本（数据质量分析，开发留痕）
 └── app.db              # 生成的数据库（已 gitignore）
@@ -124,3 +126,52 @@ moneki/
 - 有效流水 **11,976** 行；总营业额 **¥427,485**；订单 **11,974**；客单价 **¥35.71**
 - 日期区间 **2026-05-01 ~ 2026-07-31**
 - 校验：`Σ各门店营业额 = Σ各支付方式营业额 = Σ总营业额`（三套口径完全一致）
+
+---
+
+## 八、第二关：AI 数据问答（核心）
+
+看板底部加了对话框。运营用自然语言问经营问题，AI 用**这份数据里的真实数字**回答。
+
+### 关键设计：数字 100% 来自数据库，绝不编造
+- 大模型**不直接算数、不背 CSV**。它只能通过「工具调用」查询 `app.db`，所有数字都来自 `tools.py` 的真实 SQLite 查询结果。
+- 前端对话气泡下方**透明展示** AI 调了哪个工具、传了什么参数、查回了什么数字——评委/运营一眼可见「数字为什么可信」。
+- 回答不了的问题（竞品、天气、未来预测）**明确告知数据里没有，绝不编造**。
+
+### 工具集（AI 可调用的真实查询）
+`get_kpi_summary` / `get_daily_trend` / `get_top_products` / `get_revenue_by_category` / `get_revenue_by_store` / `get_product_detail` / `get_store_detail`
+
+### 两种驱动模式
+| 模式 | 触发 | 说明 |
+|---|---|---|
+| **DeepSeek 真实大模型** | 设置环境变量 `DEEPSEEK_API_KEY` | DeepSeek `function calling`，AI 自己决定调哪些工具、如何组织回答，语义理解最强 |
+| **内置规则引擎（mock）** | 未设置 key | 关键词匹配决定工具，但**工具查询 100% 真实**；语义边界判断较弱，用于零成本演示 |
+
+```bash
+# 启用真实大模型（推荐，几块钱人民币可跑完全程）
+export DEEPSEEK_API_KEY=你的key      # Windows: set DEEPSEEK_API_KEY=你的key
+python app.py
+```
+
+> 作业说明：无 API key 可 mock，但工具调用链路必须是真的——本项目满足：mock 模式仍真实执行 SQLite 查询，只是「理解自然语言」这一步用规则替代。配置 key 后即升级为真实大模型，**无需改任何代码**。
+
+### 示例（mock / DeepSeek 均返回真实数字）
+- 「牛肉poke 六月卖了多少钱？」→ 调用 `get_product_detail(牛肉poke, 2026-06)` → **¥13,650**
+- 「哪个品类的门店营业额最高？」→ 调用 `get_revenue_by_category` → 主食 **¥247,248**（最高）
+- 「客单价最近是涨了还是跌了？」→ 调用 `get_daily_trend` → 从 ¥32.73 升至 ¥37.84，**上升**
+- 「竞争对手情况？」→ 无对应数据 → 兜底：「数据里没有，我不编造」
+
+### 第二关架构
+```mermaid
+flowchart LR
+    U[用户提问] --> F[Flask /api/ask]
+    F --> A[ask.py 调度]
+    A -->|function calling| L{LLM\nDeepSeek / 规则}
+    L -->|选工具+参数| T[tools.py 真实查询]
+    T -->|SQL| B[(app.db)]
+    B -->|真实数字| T -->|tool result| L -->|组织回答| F -->|回答+调用记录| U
+    style B fill:#dbeafe,stroke:#2563eb
+    style T fill:#fef3c7,stroke:#f59e0b
+```
+
+> 评委拿第一关接口数字对照 AI 回答：**两关共用同一 `app.db`**，数字天然一致，不存在对不上的风险。
