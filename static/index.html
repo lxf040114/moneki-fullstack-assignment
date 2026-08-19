@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>门店销售数据看板</title>
-<script src="chart.umd.min.js"></script>
+<script src="static/chart.umd.min.js" onerror="console.error('Chart.js 加载失败，请确认 Flask 在运行 (端口 5001)')"></script>
 <style>
   :root {
     --bg: #f4f6fb;
@@ -91,6 +91,21 @@
   .badge { display: inline-block; background: #ecfdf5; color: #047857; font-size: 12px;
     padding: 2px 8px; border-radius: 6px; margin-left: 6px; }
   .err { color: #dc2626; font-size: 13px; padding: 10px; }
+  /* AI 问答面板 */
+  .ai-panel { margin-top: 16px; }
+  .chat { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; padding-right: 4px; }
+  .msg { padding: 10px 13px; border-radius: 10px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { background: var(--primary); color: #fff; align-self: flex-end; max-width: 80%; border-bottom-right-radius: 2px; }
+  .msg.ai { background: #f8fafc; border: 1px solid var(--line); align-self: flex-start; max-width: 92%; border-bottom-left-radius: 2px; }
+  .msg .calls { margin-top: 9px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--muted); }
+  .msg .call { margin: 3px 0; }
+  .msg .call b { color: var(--primary); font-weight: 600; }
+  .msg .call .ret { color: #047857; }
+  .chat-input { display: flex; gap: 10px; }
+  .chat-input input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px; font-size: 14px; color: var(--ink); }
+  .chat-input input:focus { outline: none; border-color: var(--primary); }
+  .typing::after { content: '▋'; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
   @media (max-width: 860px) {
     .kpis { grid-template-columns: repeat(2, 1fr); }
     .grid2 { grid-template-columns: 1fr; }
@@ -162,6 +177,17 @@
       </div>
     </div>
   </div>
+
+  <div class="panel ai-panel">
+    <h2>AI 数据问答 <span class="hint">自然语言问经营数据，数字全部来自数据库</span></h2>
+    <div id="chat" class="chat"></div>
+    <div class="chat-input">
+      <input id="askInput" type="text" placeholder="例如：牛肉poke 六月卖了多少钱？ / 哪个品类营业额最高？ / 客单价最近涨了还是跌了？" />
+      <button id="askBtn" class="btn">发送</button>
+    </div>
+    <div class="hint" id="aiMode" style="margin-top:10px"></div>
+  </div>
+
 </div>
 
 <script>
@@ -171,7 +197,13 @@ let HEALTH = null;
 let chart = null;
 
 function api(url) {
-  return fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  return fetch(url, { cache: 'no-store' }).then(r => {
+    if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+    return r.json();
+  }).catch(err => {
+    // 让调用方能精准看到错误
+    throw new Error('GET ' + url + ' => ' + err.message);
+  });
 }
 
 function setDates(start, end) {
@@ -199,20 +231,38 @@ function activeParams() {
 
 async function loadAll() {
   const q = activeParams();
+  const setErr = (id, msg) => { const el = document.getElementById(id); if (el) el.innerHTML = '<div class="err">' + msg + '</div>'; };
+  setErr('storeList', '加载中…');
+  setErr('payList', '加载中…');
+  const tb = document.querySelector('#topTable tbody');
+  tb.innerHTML = '<tr><td colspan="6" class="err">加载中…</td></tr>';
+  let summary, top, overview;
   try {
-    const [summary, top, overview] = await Promise.all([
+    [summary, top, overview] = await Promise.all([
       api('/api/summary' + q),
       api('/api/top-products' + q + (q ? '&' : '?') + 'limit=10'),
       api('/api/overview' + q),
     ]);
-    renderKPIs(summary.totals, summary.days.length);
-    renderTrend(summary.days);
-    renderTop(top.products);
-    renderStores(overview.stores);
-    renderPay(overview.payments);
+    console.log('[loadAll] days=', summary.days.length, 'top=', top.products.length, 'stores=', overview.stores.length);
   } catch (err) {
-    console.error(err);
+    console.error('[fetch failed]', err);
+    const msg = '取数失败: ' + err.message;
+    tb.innerHTML = '<tr><td colspan="6" class="err">' + msg + '</td></tr>';
+    setErr('storeList', msg); setErr('payList', msg);
+    return;
   }
+  // 渲染阶段独立 try，分别报错不互相掩盖
+  try { renderKPIs(summary.totals, summary.days.length); } catch (e) { console.error('renderKPIs', e); }
+  try { renderTrend(summary.days); } catch (e) {
+    console.error('renderTrend', e);
+    document.getElementById('trend').replaceWith(Object.assign(document.createElement('div'),{className:'err',textContent:'趋势图渲染失败: ' + e.message}));
+  }
+  try { renderTop(top.products); } catch (e) {
+    console.error('renderTop', e);
+    tb.innerHTML = '<tr><td colspan="6" class="err">Top10 渲染失败: ' + e.message + '</td></tr>';
+  }
+  try { renderStores(overview.stores); } catch (e) { console.error('renderStores', e); setErr('storeList', '渲染失败: ' + e.message); }
+  try { renderPay(overview.payments); } catch (e) { console.error('renderPay', e); setErr('payList', '渲染失败: ' + e.message); }
 }
 
 function renderKPIs(t, dayCount) {
@@ -328,6 +378,80 @@ document.querySelectorAll('#chips .chip').forEach(c => {
     loadAll();
   });
 });
+
+// ---------------------------------------------------------------------------
+// AI 数据问答
+// ---------------------------------------------------------------------------
+const chatEl = document.getElementById('chat');
+const askInput = document.getElementById('askInput');
+const askBtn = document.getElementById('askBtn');
+const aiModeEl = document.getElementById('aiMode');
+
+function appendMsg(role, html) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.innerHTML = html;
+  chatEl.appendChild(div);
+  chatEl.scrollTop = chatEl.scrollHeight;
+  return div;
+}
+
+function fmtCall(c) {
+  const args = Object.entries(c.args || {})
+    .map(([k, v]) => `${k}=${v}`).join(', ');
+  let ret = '';
+  const r = c.result || {};
+  if (r.error) ret = `<span class="ret">出错: ${r.error}</span>`;
+  else if (typeof r.revenue === 'number') ret = `<span class="ret">→ 营业额 ¥${r.revenue.toLocaleString()}</span>`;
+  else if (typeof r.total_revenue === 'number') ret = `<span class="ret">→ 总营业额 ¥${r.total_revenue.toLocaleString()}</span>`;
+  else if (Array.isArray(r.categories)) ret = `<span class="ret">→ ${r.categories.length} 个品类</span>`;
+  else if (Array.isArray(r.stores)) ret = `<span class="ret">→ ${r.stores.length} 家门店</span>`;
+  else if (Array.isArray(r.products)) ret = `<span class="ret">→ ${r.products.length} 个商品</span>`;
+  else if (Array.isArray(r.days)) ret = `<span class="ret">→ ${r.days.length} 天</span>`;
+  else if (r.message) ret = `<span class="ret">→ ${r.message}</span>`;
+  return `<div class="call"><b>${c.name}</b>(${args}) ${ret}</div>`;
+}
+
+async function askAI() {
+  const q = askInput.value.trim();
+  if (!q) return;
+  appendMsg('user', escapeHtml(q));
+  askInput.value = '';
+  const loading = appendMsg('ai', '<span class="typing">思考中</span>');
+  askBtn.disabled = true;
+  try {
+    const resp = await fetch('/api/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q, history: [] }),
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const d = await resp.json();
+    let html = escapeHtml(d.answer || '');
+    if (d.calls && d.calls.length) {
+      html += '<div class="calls">🔧 真实查询（数字来自数据库）：' +
+        d.calls.map(fmtCall).join('') + '</div>';
+    }
+    loading.innerHTML = html;
+    if (d.mode) {
+      aiModeEl.textContent = '当前驱动：' + d.mode +
+        (d.mode.startsWith('mock') ? '（未配置 DEEPSEEK_API_KEY，走内置规则引擎；工具查询真实，但语义理解有限。配置 key 后即为真实大模型）' : '（DeepSeek 真实大模型）');
+    }
+  } catch (e) {
+    loading.innerHTML = '<div class="err">请求失败：' + e.message + '（请确认 Flask 在运行，端口 5001）</div>';
+  } finally {
+    askBtn.disabled = false;
+    askInput.focus();
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+askBtn.addEventListener('click', askAI);
+askInput.addEventListener('keydown', e => { if (e.key === 'Enter') askAI(); });
 
 init().catch(e => {
   document.querySelector('#topTable tbody').innerHTML = '<tr><td colspan="6" class="err">后端未启动或接口异常：' + e.message + '</td></tr>';

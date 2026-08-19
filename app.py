@@ -13,6 +13,7 @@ app.py — 门店销售数据看板后端 (Flask + SQLite)
 import os
 import sqlite3
 from flask import Flask, send_from_directory, request, jsonify
+import ask as ask_module
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(ROOT, 'app.db')
@@ -82,9 +83,12 @@ def summary():
             'orders': orders,
             'aov': round(rev / orders, 2) if orders else 0,
         })
-    tot = con.execute(
-        'SELECT SUM(amount) AS rev, COUNT(DISTINCT order_id) AS o FROM sales' +
-        (' WHERE ' + ' AND '.join(where) if where else ''), params).fetchone()
+    if where:
+        tot_sql = ('SELECT SUM(amount) AS rev, COUNT(DISTINCT order_id) AS o '
+                   'FROM sales WHERE ' + ' AND '.join(where))
+    else:
+        tot_sql = 'SELECT SUM(amount) AS rev, COUNT(DISTINCT order_id) AS o FROM sales'
+    tot = con.execute(tot_sql, params).fetchone()
     con.close()
     tot_rev = round(tot['rev'] or 0, 2)
     tot_orders = tot['o'] or 0
@@ -141,6 +145,20 @@ def overview():
         pay.append({'payment': r['payment'], 'revenue': round(r['revenue'] or 0, 2)})
     con.close()
     return jsonify({'stores': stores, 'payments': pay})
+
+
+@app.route('/api/ask', methods=['POST'])
+def ask():
+    data = request.get_json(silent=True) or {}
+    question = (data.get('question') or '').strip()
+    history = data.get('history') or []
+    if not question:
+        return jsonify({'error': 'question 不能为空'}), 400
+    try:
+        result = ask_module.run_agent(question, history)
+    except Exception as e:
+        return jsonify({'error': 'AI 服务异常: ' + str(e)}), 500
+    return jsonify(result)
 
 
 if __name__ == '__main__':
