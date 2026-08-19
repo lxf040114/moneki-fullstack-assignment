@@ -1,0 +1,2 @@
+# 开发/测试依赖（评测运行时只需 requirements.txt 的 flask）
+pytest>=8.0

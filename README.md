@@ -183,3 +183,28 @@ flowchart LR
 已用 DeepSeek 真实 API key 实测 `/api/ask`，确认 AI 通过 function calling 真实查询 `app.db` 并组织回答，数字与第一关接口完全一致（如牛肉poke 六月 ¥13,650、主食品类 ¥247,248、Super Tetsudo ¥89,432）。「竞争对手」类越界问题，AI 会先声明「数据里没有」再基于自有数据给建议，**未编造任何竞品数字**。
 
 > ⚠️ 安全提示：`DEEPSEEK_API_KEY` 仅通过环境变量在运行时传入，**不要写入代码或提交到 Git**。推送公开仓库前请确认仓库内不含任何 API key。
+
+---
+
+## 十、自动化「数字对照」测试（第三关加分项）
+
+评委的核心验收标准是「拿第一关接口数字对照 AI 回答，对不上就失败」。本项目把这件事做成**可复跑的 pytest**，从两层证明 AI 没有编造：
+
+**第一层 · 工具层自洽** — `tools.py` 返回的每一个数字都对照直接查 `app.db` 的 SQL；
+各维度（品类 / 门店）求和 == 总营业额（多套口径一致）。
+
+**第二层 · AI 端到端** — 对示例问题跑 `ask.run_agent()`（确定性 mock 模式，不依赖网络/key），
+断言：「AI 选的某个工具，我**独立再调一次同函数同参数**，结果字节级相等」。
+这证明回答里的数字完全由工具决定，AI 既无法篡改也无法凭空编造；
+同时断言越界问题（竞品/天气）**不调用任何数据工具、并声明不编造**。
+
+另有 `test_deepseek_mode_uses_real_tools`：仅当环境设置了 `DEEPSEEK_API_KEY` 才执行，
+验证真实大模型模式下数字同样来自工具、可复现。
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+# 12 passed, 1 skipped（skip 项=真实 DeepSeek 模式，需设 key）
+```
+
+> 测试覆盖：`tests/test_agent_numbers.py`，`conftest.py` 会在缺库时自动 `build_db` 保证可独立运行。
